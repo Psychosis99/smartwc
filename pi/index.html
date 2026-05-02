@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>SmartWC</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: #0c0c0c;
+      color: #e8e8e8;
+      font-family: system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      background: #161616;
+      border-bottom: 1px solid #222;
+    }
+
+    .logo { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.15em; color: #aaa; }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.72rem;
+      color: #555;
+    }
+
+    .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #333;
+      transition: background 0.4s;
+      flex-shrink: 0;
+    }
+    .dot.connected  { background: #4ade80; }
+    .dot.error      { background: #f87171; }
+
+    /* ── Main layout ──────────────────────────────────────────────────────── */
+    main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: calc(100dvh - 49px);
+      gap: 22px;
+      padding: 16px;
+    }
+
+    /* ── Command + transcript ─────────────────────────────────────────────── */
+    .cmd-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      min-height: 56px;
+    }
+
+    #cmd-display {
+      font-size: 1.5rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: #333;
+      transition: color 0.2s;
+    }
+    #cmd-display.active { color: #a78bfa; }
+
+    #transcript {
+      font-size: 0.75rem;
+      color: #3a3a3a;
+      font-style: italic;
+      max-width: 260px;
+      text-align: center;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      height: 18px;
+      transition: color 0.2s;
+    }
+    #transcript.heard { color: #6b6b6b; }
+
+    /* ── Mic button ───────────────────────────────────────────────────────── */
+    @keyframes mic-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.35); }
+      60%       { box-shadow: 0 0 0 14px rgba(167, 139, 250, 0); }
+    }
+
+    #mic-btn {
+      width: 76px; height: 76px;
+      border-radius: 50%;
+      border: 2px solid #2a2a2a;
+      background: #181818;
+      color: #444;
+      font-size: 1.9rem;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+    }
+    #mic-btn:disabled { opacity: 0.25; cursor: not-allowed; }
+    #mic-btn.listening {
+      border-color: #7c3aed;
+      background: #1a1030;
+      color: #a78bfa;
+      animation: mic-pulse 1.8s ease-in-out infinite;
+    }
+
+    /* ── D-pad ────────────────────────────────────────────────────────────── */
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 68px);
+      grid-template-rows:    repeat(3, 68px);
+      grid-template-areas:
+        ".    fwd  ."
+        "lft  stp  rgt"
+        ".    bck  .";
+      gap: 8px;
+    }
+
+    .dpad-btn {
+      border: 1px solid #232323;
+      background: #181818;
+      color: #666;
+      border-radius: 12px;
+      font-size: 1.3rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.08s, color 0.08s, border-color 0.08s;
+      outline: none;
+      touch-action: none;
+    }
+    .dpad-btn:active,
+    .dpad-btn.pressed {
+      background: #242424;
+      color: #e8e8e8;
+      border-color: #3a3a3a;
+    }
+
+    [data-area="fwd"] { grid-area: fwd; }
+    [data-area="bck"] { grid-area: bck; }
+    [data-area="lft"] { grid-area: lft; }
+    [data-area="rgt"] { grid-area: rgt; }
+    [data-area="stp"] {
+      grid-area: stp;
+      background: #180e0e;
+      color: #5a3a3a;
+      font-size: 1rem;
+    }
+    [data-area="stp"]:active,
+    [data-area="stp"].pressed {
+      background: #2a1212;
+      color: #f87171;
+      border-color: #4a2020;
+    }
+
+    /* ── Notice ───────────────────────────────────────────────────────────── */
+    #notice {
+      font-size: 0.68rem;
+      color: #3a3a3a;
+      text-align: center;
+      max-width: 280px;
+      line-height: 1.6;
+      min-height: 20px;
+    }
+    #notice.warn { color: #b45309; }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="logo">SMARTWC</span>
+  <div class="status">
+    <div class="dot" id="dot"></div>
+    <span id="status-text">Connecting…</span>
+  </div>
+</header>
+
+<main>
+  <div class="cmd-wrap">
+    <div id="cmd-display">—</div>
+    <div id="transcript"></div>
+  </div>
+
+  <button id="mic-btn" disabled aria-label="Toggle voice control">🎤</button>
+
+  <div class="dpad" role="group" aria-label="Direction controls">
+    <button class="dpad-btn" data-area="fwd" data-cmd="F" aria-label="Forward">▲</button>
+    <button class="dpad-btn" data-area="lft" data-cmd="L" aria-label="Left">◀</button>
+    <button class="dpad-btn" data-area="stp" data-cmd="S" aria-label="Stop">■</button>
+    <button class="dpad-btn" data-area="rgt" data-cmd="R" aria-label="Right">▶</button>
+    <button class="dpad-btn" data-area="bck" data-cmd="B" aria-label="Back">▼</button>
+  </div>
+
+  <p id="notice"></p>
+</main>
+
+<script>
+// ── Refs ──────────────────────────────────────────────────────────────────
+const dot        = document.getElementById('dot');
+const statusText = document.getElementById('status-text');
+const cmdDisplay = document.getElementById('cmd-display');
+const transcript = document.getElementById('transcript');
+const micBtn     = document.getElementById('mic-btn');
+const notice     = document.getElementById('notice');
+
+const CMD_LABELS = { F:'FORWARD', B:'BACK', L:'LEFT', R:'RIGHT', S:'STOP' };
+
+// ── WebSocket ─────────────────────────────────────────────────────────────
+let ws = null;
+
+function setConnected(state) {
+  dot.className = 'dot ' + state;
+  if (state === 'connected') {
+    statusText.textContent = 'Connected';
+    micBtn.disabled = false;
+  } else {
+    statusText.textContent = state === 'error' ? 'Disconnected' : 'Connecting…';
+    micBtn.disabled = true;
+    if (listening) stopListening();
+  }
+}
+
+function send(cmd) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(cmd);
+  if (cmd === 'S') {
+    cmdDisplay.textContent = '—';
+    cmdDisplay.className = 'cmd-display';
+  } else {
+    cmdDisplay.textContent = CMD_LABELS[cmd];
+    cmdDisplay.className = 'cmd-display active';
+  }
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen  = () => setConnected('connected');
+  ws.onclose = () => { setConnected('error'); setTimeout(connect, 2000); };
+  ws.onerror = () => ws.close();
+}
+
+connect();
+
+// ── D-pad: hold to move, release to stop ──────────────────────────────────
+document.querySelectorAll('.dpad-btn').forEach(btn => {
+  const cmd = btn.dataset.cmd;
+
+  function press()   { btn.classList.add('pressed');    send(cmd); }
+  function release() { btn.classList.remove('pressed'); if (cmd !== 'S') send('S'); }
+
+  btn.addEventListener('touchstart', e => { e.preventDefault(); press(); },   { passive: false });
+  btn.addEventListener('touchend',   e => { e.preventDefault(); release(); }, { passive: false });
+  btn.addEventListener('touchcancel',e => { e.preventDefault(); release(); }, { passive: false });
+
+  btn.addEventListener('mousedown',  () => press());
+  btn.addEventListener('mouseup',    () => release());
+  btn.addEventListener('mouseleave', () => { if (btn.classList.contains('pressed')) release(); });
+});
+
+// ── Speech recognition ────────────────────────────────────────────────────
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+let listening   = false;
+
+const KEYWORDS = [
+  { words: ['forward', 'go', 'ahead', 'move', 'straight'], cmd: 'F' },
+  { words: ['back', 'backward', 'reverse', 'behind'],      cmd: 'B' },
+  { words: ['left'],                                        cmd: 'L' },
+  { words: ['right'],                                       cmd: 'R' },
+  { words: ['stop', 'halt', 'brake', 'pause', 'no', 'wait'], cmd: 'S' },
+];
+
+function matchCommand(text) {
+  const t = text.toLowerCase();
+  for (const { words, cmd } of KEYWORDS)
+    if (words.some(w => t.includes(w))) return cmd;
+  return null;
+}
+
+if (!SR) {
+  notice.textContent = 'Speech recognition unavailable in this browser. Use the buttons.';
+  micBtn.style.display = 'none';
+} else {
+  recognition = new SR();
+  recognition.continuous     = true;
+  recognition.interimResults = true;
+  recognition.lang           = 'en-US';
+  recognition.maxAlternatives = 1;
+
+  recognition.onresult = (e) => {
+    let interimText = '';
+
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const result = e.results[i];
+      const text   = result[0].transcript;
+
+      if (result.isFinal) {
+        const cmd = matchCommand(text);
+        if (cmd) {
+          send(cmd);
+          transcript.textContent = '';
+          transcript.className = '';
+        }
+      } else {
+        interimText = text;
+      }
+    }
+
+    if (interimText) {
+      transcript.textContent = interimText;
+      transcript.className   = 'heard';
+    }
+  };
+
+  recognition.onerror = (e) => {
+    if (e.error === 'not-allowed') {
+      notice.textContent = 'Microphone access denied. Use the buttons.';
+      notice.className   = 'warn';
+      stopListening();
+    } else if (e.error === 'network') {
+      notice.textContent =
+        'Offline voice pack not installed. Go to Android Settings → ' +
+        'Languages → Voice Input → Offline Speech Recognition and download English.';
+      notice.className = 'warn';
+    }
+    // 'no-speech' and 'audio-capture' are transient — onend will restart
+  };
+
+  recognition.onend = () => {
+    if (listening) recognition.start(); // keep alive
+  };
+
+  micBtn.addEventListener('click', () => {
+    if (listening) stopListening(); else startListening();
+  });
+}
+
+function startListening() {
+  listening = true;
+  micBtn.classList.add('listening');
+  notice.textContent = '';
+  notice.className   = '';
+  transcript.textContent = '';
+  try { recognition.start(); } catch (_) {}
+}
+
+function stopListening() {
+  listening = false;
+  micBtn.classList.remove('listening');
+  try { recognition.stop(); } catch (_) {}
+  send('S');
+  transcript.textContent = '';
+  transcript.className   = '';
+}
+</script>
+</body>
+</html>
