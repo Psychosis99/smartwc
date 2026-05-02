@@ -142,11 +142,16 @@ EOF
 sed -i 's|#\?DAEMON_CONF=.*|DAEMON_CONF="/etc/hostapd/hostapd.conf"|' \
   /etc/default/hostapd
 
-# hostapd must start AFTER dhcpcd has assigned the static IP to wlan0
+# hostapd must start AFTER dhcpcd has assigned the static IP to wlan0.
+# ExecStartPre unblocks the radio on every boot — systemd-rfkill restores
+# the soft-blocked state at startup and would otherwise keep hostapd failing.
 mkdir -p /etc/systemd/system/hostapd.service.d
 cat > /etc/systemd/system/hostapd.service.d/after-dhcpcd.conf << 'EOF'
 [Unit]
 After=dhcpcd.service
+
+[Service]
+ExecStartPre=/usr/sbin/rfkill unblock wifi
 EOF
 
 systemctl unmask hostapd
